@@ -174,9 +174,9 @@ export const LAB_RESULT_CATEGORIES: string[] = [
  */
 export const OFFICIAL_SERVICE_DISCLAIMERS: Record<ServiceId, string> = {
   medcert:
-    'Issued following an asynchronous written clinical evaluation (no face-to-face physical examination conducted) based on patient-reported symptoms and history. Not valid for medico-legal, court, insurance litigation, or disability claim purposes. Seek immediate in-person or emergency care for severe or worsening symptoms.',
+    'Issued based on patient-reported symptoms and history. Not valid for medico-legal, court, insurance litigation, or disability claim purposes. Seek immediate in-person or emergency care for severe or worsening symptoms.',
   fit_to_work:
-    'Issued following an asynchronous written review (no face-to-face physical examination conducted) based on self-reported recovery and clinical history. For safety-sensitive, physically demanding, or regulated occupations, correlate with required in-person physical examination and diagnostics. Not valid for medico-legal purposes.',
+    'Issued based on patient-reported symptoms and history. For safety-sensitive, physically demanding, or regulated occupations, correlate with required in-person physical examination and diagnostics. Not valid for medico-legal purposes.',
   lab_request:
     'Laboratory and diagnostic request issued based on written clinical assessment. Please confirm fasting or specimen preparation instructions with your accredited laboratory. Final results must be correlated and interpreted by a licensed physician. Proceed to an emergency room immediately if urgent symptoms develop.',
   lab_interpretation:
