@@ -1,0 +1,339 @@
+{
+  "entities": {
+    "MedNoteRequest": {
+      "title": "MedNoteRequest",
+      "description": "Private patient medical certificate, fit-to-work, general medicine lab request, or written lab result interpretation record stored for clinic review.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{4,32}$",
+          "minLength": 4,
+          "maxLength": 32,
+          "description": "Unique clinic reference code (e.g., MN-48K9P2)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "createdAtServer": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "serviceId": {
+          "type": "string",
+          "enum": ["medcert", "fit_to_work", "lab_request", "lab_interpretation", "pregnancy_lab"],
+          "maxLength": 32
+        },
+        "serviceName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "fee": {
+          "type": "number"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "ageSex": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "mobileNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "clinicalNotes": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "labRequest": {
+          "type": "object",
+          "description": "Optional selected General Medicine lab tests or lab result categories."
+        },
+        "labResultFileMeta": {
+          "type": "object",
+          "description": "Metadata for patient-uploaded lab result stored privately in patient_uploads."
+        },
+        "prenatal": {
+          "type": "object",
+          "description": "Legacy field kept solely for reading previously stored records."
+        },
+        "paymentApp": {
+          "type": "string",
+          "enum": ["GCash", "Maya", "Bank Transfer (QR Ph)"],
+          "maxLength": 40
+        },
+        "paymentReferenceNumber": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "privacyConsentAccepted": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending Review", "Issued"],
+          "maxLength": 24
+        },
+        "doctorData": {
+          "type": "object",
+          "description": "Physician clinical assessment, PRC details, and signature metadata."
+        },
+        "uploadedFileMeta": {
+          "type": "object",
+          "description": "Metadata for signed file stored separately in request_files."
+        }
+      },
+      "required": [
+        "id",
+        "createdAt",
+        "createdAtServer",
+        "updatedAt",
+        "serviceId",
+        "serviceName",
+        "fee",
+        "fullName",
+        "ageSex",
+        "email",
+        "mobileNumber",
+        "clinicalNotes",
+        "paymentApp",
+        "paymentReferenceNumber",
+        "privacyConsentAccepted",
+        "status"
+      ]
+    },
+    "PatientRelease": {
+      "title": "PatientRelease",
+      "description": "PII-minimized release document keyed by secret Reference ID so patients can view status and download issued documents across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{4,32}$",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "createdAtServer": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "serviceId": {
+          "type": "string",
+          "enum": ["medcert", "fit_to_work", "lab_request", "lab_interpretation", "pregnancy_lab"],
+          "maxLength": 32
+        },
+        "serviceName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "fee": {
+          "type": "number"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "ageSex": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "clinicalNotes": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "labRequest": {
+          "type": "object"
+        },
+        "labResultFileMeta": {
+          "type": "object"
+        },
+        "prenatal": {
+          "type": "object"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending Review", "Issued"],
+          "maxLength": 24
+        },
+        "doctorData": {
+          "type": "object"
+        },
+        "uploadedFileMeta": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "createdAt",
+        "createdAtServer",
+        "updatedAt",
+        "serviceId",
+        "serviceName",
+        "fee",
+        "fullName",
+        "ageSex",
+        "clinicalNotes",
+        "status"
+      ]
+    },
+    "SignedDocumentFile": {
+      "title": "SignedDocumentFile",
+      "description": "Signed PDF or image payload uploaded by a clinic physician, stored separately to keep queue documents compact.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{4,32}$",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 850000
+        },
+        "uploadedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "fileName",
+        "mimeType",
+        "dataUrl",
+        "uploadedAt",
+        "updatedAt"
+      ]
+    },
+    "PatientLabUpload": {
+      "title": "PatientLabUpload",
+      "description": "Private lab result PDF or image uploaded by a patient for physician written interpretation. Read/list restricted strictly to clinic admins.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{4,32}$",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 850000
+        },
+        "uploadedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "fileName",
+        "mimeType",
+        "dataUrl",
+        "uploadedAt",
+        "updatedAt"
+      ]
+    },
+    "ClinicAdmin": {
+      "title": "ClinicAdmin",
+      "description": "Clinic physician/admin allowlist record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["doctor", "admin"],
+          "maxLength": 24
+        }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/MedNoteRequest" },
+      "description": "Full patient intake requests and clinic queue records (contains PII, list/read restricted to verified clinic admins)."
+    },
+    "/patient_releases/{requestId}": {
+      "schema": { "$ref": "#/entities/PatientRelease" },
+      "description": "PII-minimized release records keyed by Reference ID for patient draft/official certificate download."
+    },
+    "/request_files/{requestId}": {
+      "schema": { "$ref": "#/entities/SignedDocumentFile" },
+      "description": "Uploaded signed certificate binary data URLs, restricted to clinic admins and issued exact-ID downloads."
+    },
+    "/patient_uploads/{requestId}": {
+      "schema": { "$ref": "#/entities/PatientLabUpload" },
+      "description": "Patient-uploaded laboratory result files for written interpretation, restricted to clinic admins for viewing/downloading."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/ClinicAdmin" },
+      "description": "Authorized clinic physicians/administrators."
+    }
+  }
+}

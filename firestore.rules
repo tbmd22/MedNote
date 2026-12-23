@@ -1,0 +1,397 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // Global Helpers
+    // ------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'burgoterence@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidRequestId(id) {
+      return id is string &&
+        id.size() >= 4 &&
+        id.size() <= 32 &&
+        id.matches('^[A-Za-z0-9_\\-]+$');
+    }
+
+    function isValidServiceAndFee(data) {
+      return (
+        (data.serviceId == 'medcert' && data.fee == 350) ||
+        (data.serviceId == 'fit_to_work' && data.fee == 350) ||
+        (data.serviceId == 'lab_request' && data.fee == 300) ||
+        (data.serviceId == 'lab_interpretation' && data.fee == 350) ||
+        (data.serviceId == 'pregnancy_lab' && data.fee == 300)
+      );
+    }
+
+    function isValidLabRequest(l) {
+      return l is map &&
+        l.keys().hasAll(['selectedLabs']) &&
+        l.keys().hasOnly(['selectedLabs']) &&
+        l.selectedLabs is list &&
+        l.selectedLabs.size() <= 25 &&
+        (l.selectedLabs.size() == 0 || l.selectedLabs[0] is string);
+    }
+
+    function isValidPrenatal(p) {
+      return p is map &&
+        p.keys().hasAll(['trimester', 'lmpDate', 'aog', 'selectedLabs']) &&
+        p.keys().hasOnly(['trimester', 'lmpDate', 'aog', 'selectedLabs']) &&
+        p.trimester in ['first', 'second', 'third'] &&
+        p.lmpDate is string && p.lmpDate.size() <= 20 &&
+        p.aog is string && p.aog.size() <= 60 &&
+        p.selectedLabs is list &&
+        p.selectedLabs.size() <= 20 &&
+        (p.selectedLabs.size() == 0 || p.selectedLabs[0] is string);
+    }
+
+    function isValidDoctorData(d) {
+      return d is map &&
+        d.keys().hasAll([
+          'physicianName',
+          'credentials',
+          'prcLicenseNumber',
+          'findingsOrAssessment',
+          'recommendationsOrRemarks',
+          'restDaysOrClearance',
+          'signatureMode',
+          'typedSignature',
+          'drawnSignatureDataUrl',
+          'issuedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'physicianName',
+          'credentials',
+          'prcLicenseNumber',
+          'findingsOrAssessment',
+          'recommendationsOrRemarks',
+          'restDaysOrClearance',
+          'signatureMode',
+          'typedSignature',
+          'drawnSignatureDataUrl',
+          'issuedAt'
+        ]) &&
+        d.physicianName is string && d.physicianName.size() <= 140 &&
+        d.credentials is string && d.credentials.size() <= 120 &&
+        d.prcLicenseNumber is string && d.prcLicenseNumber.size() <= 40 &&
+        d.findingsOrAssessment is string && d.findingsOrAssessment.size() <= 3000 &&
+        d.recommendationsOrRemarks is string && d.recommendationsOrRemarks.size() <= 3000 &&
+        d.restDaysOrClearance is string && d.restDaysOrClearance.size() <= 500 &&
+        d.signatureMode in ['typed', 'drawn'] &&
+        d.typedSignature is string && d.typedSignature.size() <= 140 &&
+        d.drawnSignatureDataUrl is string && d.drawnSignatureDataUrl.size() <= 200000 &&
+        d.issuedAt is string && d.issuedAt.size() <= 40;
+    }
+
+    function isUnissuedDoctorData(d) {
+      return isValidDoctorData(d) &&
+        d.physicianName == '' &&
+        d.prcLicenseNumber == '' &&
+        d.issuedAt == '';
+    }
+
+    function isValidUploadedFileMeta(m) {
+      return m is map &&
+        m.keys().hasAll(['fileName', 'mimeType', 'uploadedAt']) &&
+        m.keys().hasOnly(['fileName', 'mimeType', 'uploadedAt']) &&
+        m.fileName is string && m.fileName.size() >= 1 && m.fileName.size() <= 200 &&
+        m.mimeType is string && m.mimeType.size() >= 3 && m.mimeType.size() <= 80 &&
+        m.uploadedAt is string && m.uploadedAt.size() <= 40;
+    }
+
+    function isValidMedNoteRequestBase(requestId, data) {
+      return isValidRequestId(requestId) &&
+        data.keys().hasAll([
+          'id',
+          'createdAt',
+          'createdAtServer',
+          'updatedAt',
+          'serviceId',
+          'serviceName',
+          'fee',
+          'fullName',
+          'ageSex',
+          'email',
+          'mobileNumber',
+          'clinicalNotes',
+          'paymentApp',
+          'paymentReferenceNumber',
+          'privacyConsentAccepted',
+          'status'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'createdAt',
+          'createdAtServer',
+          'updatedAt',
+          'serviceId',
+          'serviceName',
+          'fee',
+          'fullName',
+          'ageSex',
+          'email',
+          'mobileNumber',
+          'clinicalNotes',
+          'labRequest',
+          'labResultFileMeta',
+          'prenatal',
+          'paymentApp',
+          'paymentReferenceNumber',
+          'privacyConsentAccepted',
+          'status',
+          'doctorData',
+          'uploadedFileMeta'
+        ]) &&
+        data.id == requestId &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40 &&
+        data.createdAtServer is timestamp &&
+        data.updatedAt is timestamp &&
+        data.serviceId in ['medcert', 'fit_to_work', 'lab_request', 'lab_interpretation', 'pregnancy_lab'] &&
+        data.serviceName is string && data.serviceName.size() >= 3 && data.serviceName.size() <= 80 &&
+        data.fee is number && isValidServiceAndFee(data) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140 &&
+        data.ageSex is string && data.ageSex.size() >= 1 && data.ageSex.size() <= 40 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.mobileNumber is string && data.mobileNumber.size() >= 4 && data.mobileNumber.size() <= 40 &&
+        data.clinicalNotes is string && data.clinicalNotes.size() <= 3000 &&
+        data.paymentApp in ['GCash', 'Maya', 'Bank Transfer (QR Ph)'] &&
+        data.paymentReferenceNumber is string && data.paymentReferenceNumber.size() >= 2 && data.paymentReferenceNumber.size() <= 100 &&
+        data.privacyConsentAccepted == true &&
+        data.status in ['Pending Review', 'Issued'] &&
+        (!('labRequest' in data) || isValidLabRequest(data.labRequest)) &&
+        (!('labResultFileMeta' in data) || isValidUploadedFileMeta(data.labResultFileMeta)) &&
+        (!('prenatal' in data) || isValidPrenatal(data.prenatal)) &&
+        (!('doctorData' in data) || isValidDoctorData(data.doctorData)) &&
+        (!('uploadedFileMeta' in data) || isValidUploadedFileMeta(data.uploadedFileMeta));
+    }
+
+    function isValidNewPatientRequest(requestId, data) {
+      return isValidMedNoteRequestBase(requestId, data) &&
+        data.status == 'Pending Review' &&
+        data.createdAtServer == request.time &&
+        data.updatedAt == request.time &&
+        !('uploadedFileMeta' in data) &&
+        (!('doctorData' in data) || isUnissuedDoctorData(data.doctorData)) &&
+        (!('labResultFileMeta' in data) || (
+          data.serviceId == 'lab_interpretation' &&
+          existsAfter(/databases/$(database)/documents/patient_uploads/$(requestId))
+        )) &&
+        existsAfter(/databases/$(database)/documents/patient_releases/$(requestId));
+    }
+
+    function isValidPatientReleaseBase(requestId, data) {
+      return isValidRequestId(requestId) &&
+        data.keys().hasAll([
+          'id',
+          'createdAt',
+          'createdAtServer',
+          'updatedAt',
+          'serviceId',
+          'serviceName',
+          'fee',
+          'fullName',
+          'ageSex',
+          'clinicalNotes',
+          'status'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'createdAt',
+          'createdAtServer',
+          'updatedAt',
+          'serviceId',
+          'serviceName',
+          'fee',
+          'fullName',
+          'ageSex',
+          'clinicalNotes',
+          'labRequest',
+          'labResultFileMeta',
+          'prenatal',
+          'status',
+          'doctorData',
+          'uploadedFileMeta'
+        ]) &&
+        data.id == requestId &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40 &&
+        data.createdAtServer is timestamp &&
+        data.updatedAt is timestamp &&
+        data.serviceId in ['medcert', 'fit_to_work', 'lab_request', 'lab_interpretation', 'pregnancy_lab'] &&
+        data.serviceName is string && data.serviceName.size() >= 3 && data.serviceName.size() <= 80 &&
+        data.fee is number && isValidServiceAndFee(data) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140 &&
+        data.ageSex is string && data.ageSex.size() >= 1 && data.ageSex.size() <= 40 &&
+        data.clinicalNotes is string && data.clinicalNotes.size() <= 3000 &&
+        data.status in ['Pending Review', 'Issued'] &&
+        (!('labRequest' in data) || isValidLabRequest(data.labRequest)) &&
+        (!('labResultFileMeta' in data) || isValidUploadedFileMeta(data.labResultFileMeta)) &&
+        (!('prenatal' in data) || isValidPrenatal(data.prenatal)) &&
+        (!('doctorData' in data) || isValidDoctorData(data.doctorData)) &&
+        (!('uploadedFileMeta' in data) || isValidUploadedFileMeta(data.uploadedFileMeta));
+    }
+
+    function isValidNewPatientRelease(requestId, data) {
+      return isValidPatientReleaseBase(requestId, data) &&
+        data.status == 'Pending Review' &&
+        data.createdAtServer == request.time &&
+        data.updatedAt == request.time &&
+        !('uploadedFileMeta' in data) &&
+        (!('doctorData' in data) || isUnissuedDoctorData(data.doctorData)) &&
+        existsAfter(/databases/$(database)/documents/requests/$(requestId));
+    }
+
+    function isValidSignedDocumentFile(requestId, data) {
+      return isValidRequestId(requestId) &&
+        data.keys().hasAll([
+          'requestId',
+          'fileName',
+          'mimeType',
+          'dataUrl',
+          'uploadedAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestId',
+          'fileName',
+          'mimeType',
+          'dataUrl',
+          'uploadedAt',
+          'updatedAt'
+        ]) &&
+        data.requestId == requestId &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 80 &&
+        data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 850000 &&
+        data.uploadedAt is string && data.uploadedAt.size() >= 10 && data.uploadedAt.size() <= 40 &&
+        data.updatedAt == request.time;
+    }
+
+    // ------------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------------
+
+    // 1. Private patient intake queue & full clinic records
+    match /requests/{requestId} {
+      allow get: if isValidRequestId(requestId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidNewPatientRequest(requestId, incoming()) || (
+        isAdmin() &&
+        isValidMedNoteRequestBase(requestId, incoming()) &&
+        incoming().createdAtServer == request.time &&
+        incoming().updatedAt == request.time
+      );
+
+      allow update: if isAdmin() &&
+        isValidMedNoteRequestBase(requestId, incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdAtServer == existing().createdAtServer &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'labRequest',
+          'prenatal',
+          'doctorData',
+          'uploadedFileMeta',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidRequestId(requestId) && isAdmin();
+    }
+
+    // 2. PII-minimized patient release lookup (exact Reference ID only)
+    match /patient_releases/{requestId} {
+      allow get: if isValidRequestId(requestId);
+      allow list: if isAdmin();
+
+      allow create: if isValidNewPatientRelease(requestId, incoming()) || (
+        isAdmin() &&
+        isValidPatientReleaseBase(requestId, incoming()) &&
+        incoming().createdAtServer == request.time &&
+        incoming().updatedAt == request.time
+      );
+
+      allow update: if isAdmin() &&
+        isValidPatientReleaseBase(requestId, incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdAtServer == existing().createdAtServer &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'labRequest',
+          'prenatal',
+          'doctorData',
+          'uploadedFileMeta',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidRequestId(requestId) && isAdmin();
+    }
+
+    // 3. Signed PDF / image binaries (restricted to admins or issued release lookup)
+    match /request_files/{requestId} {
+      allow get: if isValidRequestId(requestId) && (
+        isAdmin() || (
+          exists(/databases/$(database)/documents/patient_releases/$(requestId)) &&
+          get(/databases/$(database)/documents/patient_releases/$(requestId)).data.status == 'Issued'
+        )
+      );
+      allow list: if isAdmin();
+
+      allow create, update: if isAdmin() &&
+        isValidSignedDocumentFile(requestId, incoming());
+
+      allow delete: if isValidRequestId(requestId) && isAdmin();
+    }
+
+    // 4. Patient-uploaded lab result files (strictly admin-only read/list for RA 10173 privacy)
+    match /patient_uploads/{requestId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isValidSignedDocumentFile(requestId, incoming()) && (
+        isAdmin() || (
+          existsAfter(/databases/$(database)/documents/requests/$(requestId)) &&
+          getAfter(/databases/$(database)/documents/requests/$(requestId)).data.serviceId == 'lab_interpretation'
+        )
+      );
+
+      allow update: if false;
+      allow delete: if isValidRequestId(requestId) && isAdmin();
+    }
+
+    // 5. Clinic admins allowlist
+    match /admins/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+  }
+}

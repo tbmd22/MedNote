@@ -1,0 +1,6 @@
+{
+  "name": "MedNote",
+  "description": "Online written medical certificate, consultation, and prenatal laboratory request portal reviewed by PRC-licensed physicians.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
