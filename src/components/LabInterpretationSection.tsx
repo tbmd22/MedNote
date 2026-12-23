@@ -84,7 +84,7 @@ export function LabInterpretationSection({
                 Upload Lab Result (PDF or Photo)
               </div>
               <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
-                PDF (&le;600 KB) or clear JPG/PNG photo (auto-compressed). Optional if you type your values in the notes box below.
+                PDF (&le;5 MB) or clear JPG/PNG photo (auto-compressed). Optional if you type your values in the notes box below.
               </p>
             </div>
           </div>

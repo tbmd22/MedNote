@@ -208,7 +208,7 @@
     },
     "SignedDocumentFile": {
       "title": "SignedDocumentFile",
-      "description": "Signed PDF or image payload uploaded by a clinic physician, stored separately to keep queue documents compact.",
+      "description": "Signed PDF or image metadata/payload uploaded by a clinic physician. Files > 840k chars store base64 chunks in the chunks subcollection (up to 5 MB).",
       "type": "object",
       "properties": {
         "requestId": {
@@ -229,8 +229,12 @@
         },
         "dataUrl": {
           "type": "string",
-          "minLength": 20,
           "maxLength": 850000
+        },
+        "chunkCount": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 12
         },
         "uploadedAt": {
           "type": "string",
@@ -253,7 +257,7 @@
     },
     "PatientLabUpload": {
       "title": "PatientLabUpload",
-      "description": "Private lab result PDF or image uploaded by a patient for physician written interpretation. Read/list restricted strictly to clinic admins.",
+      "description": "Private lab result PDF or image uploaded by a patient for physician written interpretation (up to 5 MB via chunks). Read/list restricted strictly to clinic admins.",
       "type": "object",
       "properties": {
         "requestId": {
@@ -274,8 +278,12 @@
         },
         "dataUrl": {
           "type": "string",
-          "minLength": 20,
           "maxLength": 850000
+        },
+        "chunkCount": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 12
         },
         "uploadedAt": {
           "type": "string",
@@ -295,6 +303,34 @@
         "uploadedAt",
         "updatedAt"
       ]
+    },
+    "FileChunk": {
+      "title": "FileChunk",
+      "description": "Base64 data URL chunk (<= 800k chars) for PDFs and images up to 5 MB.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{4,32}$",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "index": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requestId", "index", "data", "updatedAt"]
     },
     "ClinicAdmin": {
       "title": "ClinicAdmin",
@@ -325,11 +361,19 @@
     },
     "/request_files/{requestId}": {
       "schema": { "$ref": "#/entities/SignedDocumentFile" },
-      "description": "Uploaded signed certificate binary data URLs, restricted to clinic admins and issued exact-ID downloads."
+      "description": "Uploaded signed certificate metadata/data URL, restricted to clinic admins and issued exact-ID downloads."
+    },
+    "/request_files/{requestId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/FileChunk" },
+      "description": "Chunked base64 slices for signed certificates up to 5 MB."
     },
     "/patient_uploads/{requestId}": {
       "schema": { "$ref": "#/entities/PatientLabUpload" },
       "description": "Patient-uploaded laboratory result files for written interpretation, restricted to clinic admins for viewing/downloading."
+    },
+    "/patient_uploads/{requestId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/FileChunk" },
+      "description": "Chunked base64 slices for patient lab results up to 5 MB (admin-only read/list/delete)."
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/ClinicAdmin" },

@@ -282,14 +282,29 @@ service cloud.firestore {
           'fileName',
           'mimeType',
           'dataUrl',
+          'chunkCount',
           'uploadedAt',
           'updatedAt'
         ]) &&
         data.requestId == requestId &&
         data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
         data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 80 &&
-        data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 850000 &&
         data.uploadedAt is string && data.uploadedAt.size() >= 10 && data.uploadedAt.size() <= 40 &&
+        data.updatedAt == request.time &&
+        (
+          (!('chunkCount' in data) && data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 850000) ||
+          ('chunkCount' in data && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 12 && data.dataUrl == '')
+        );
+    }
+
+    function isValidFileChunk(requestId, chunkId, data) {
+      return isValidRequestId(requestId) &&
+        chunkId.matches('^[0-9]{1,2}$') &&
+        data.keys().hasAll(['requestId', 'index', 'data', 'updatedAt']) &&
+        data.keys().hasOnly(['requestId', 'index', 'data', 'updatedAt']) &&
+        data.requestId == requestId &&
+        data.index is int && data.index >= 0 && data.index < 12 &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 800000 &&
         data.updatedAt == request.time;
     }
 
@@ -371,6 +386,19 @@ service cloud.firestore {
         isValidSignedDocumentFile(requestId, incoming());
 
       allow delete: if isValidRequestId(requestId) && isAdmin();
+
+      // Chunked slices for PDFs / images up to 5 MB
+      match /chunks/{chunkId} {
+        allow get, list: if isValidRequestId(requestId) && (
+          isAdmin() || (
+            exists(/databases/$(database)/documents/patient_releases/$(requestId)) &&
+            get(/databases/$(database)/documents/patient_releases/$(requestId)).data.status == 'Issued'
+          )
+        );
+        allow create, update: if isAdmin() &&
+          isValidFileChunk(requestId, chunkId, incoming());
+        allow delete: if isValidRequestId(requestId) && isAdmin();
+      }
     }
 
     // 4. Patient-uploaded lab result files (strictly admin-only read/list for RA 10173 privacy)
@@ -386,6 +414,19 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isValidRequestId(requestId) && isAdmin();
+
+      // Chunked slices for patient lab result uploads up to 5 MB
+      match /chunks/{chunkId} {
+        allow get, list: if isAdmin();
+        allow create: if isValidFileChunk(requestId, chunkId, incoming()) && (
+          isAdmin() || (
+            existsAfter(/databases/$(database)/documents/requests/$(requestId)) &&
+            getAfter(/databases/$(database)/documents/requests/$(requestId)).data.serviceId == 'lab_interpretation'
+          )
+        );
+        allow update: if false;
+        allow delete: if isValidRequestId(requestId) && isAdmin();
+      }
     }
 
     // 5. Clinic admins allowlist

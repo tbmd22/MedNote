@@ -1,8 +1,20 @@
 import type { UploadedSignedDocument } from '../types/mednote';
 
-export const MAX_PDF_UPLOAD_BYTES = 600 * 1024; // ~800k base64 chars, safely under Firestore 1MB limit
-export const MAX_DATA_URL_CHARS = 840000;
+export const MAX_PDF_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB (stored in chunked Firestore docs when > ~630 KB)
+export const MAX_SINGLE_DOC_DATA_URL_CHARS = 840000; // Single-doc fast path (safely under Firestore 1 MiB limit)
+export const CHUNK_DATA_URL_CHARS = 750000; // Per-chunk max chars (safely under Firestore 1 MiB limit)
+export const MAX_CHUNK_COUNT = 12; // Up to ~9M chars (~6.7 MB binary)
+export const MAX_DATA_URL_CHARS = 7500000; // Hard cap for encoded PDF/image data URL (~5.6 MB binary)
+export const MAX_IMAGE_TARGET_CHARS = 1800000; // Keep uploaded lab/cert photos sharp while fast to sync
 export const MAX_SIGNATURE_DATA_URL_CHARS = 180000;
+
+export function splitDataUrlIntoChunks(dataUrl: string): string[] {
+  const chunks: string[] = [];
+  for (let i = 0; i < dataUrl.length; i += CHUNK_DATA_URL_CHARS) {
+    chunks.push(dataUrl.slice(i, i + CHUNK_DATA_URL_CHARS));
+  }
+  return chunks;
+}
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -58,15 +70,14 @@ function compressImageDataUrl(
         }
       }
 
-      let quality = 0.85;
+      let quality = 0.88;
       let output = canvas.toDataURL('image/jpeg', quality);
-      while (output.length > maxChars && quality > 0.4) {
-        quality -= 0.12;
+      while (output.length > maxChars && quality > 0.45) {
+        quality -= 0.1;
         output = canvas.toDataURL('image/jpeg', quality);
       }
 
       if (output.length > maxChars) {
-        // Scale down further if still oversized
         const scale = Math.sqrt(maxChars / output.length) * 0.85;
         canvas.width = Math.max(200, Math.round(canvas.width * scale));
         canvas.height = Math.max(200, Math.round(canvas.height * scale));
@@ -75,7 +86,7 @@ function compressImageDataUrl(
           ctx2.fillStyle = '#ffffff';
           ctx2.fillRect(0, 0, canvas.width, canvas.height);
           ctx2.drawImage(img, 0, 0, canvas.width, canvas.height);
-          output = canvas.toDataURL('image/jpeg', 0.72);
+          output = canvas.toDataURL('image/jpeg', 0.78);
         }
       }
 
@@ -99,12 +110,12 @@ export async function prepareSignedCertificateFile(
   if (isPdf) {
     if (file.size > MAX_PDF_UPLOAD_BYTES) {
       throw new Error(
-        'PDF exceeds the 600 KB upload limit. Please compress the PDF or upload a clear JPG/PNG photo instead.'
+        'PDF exceeds the 5 MB upload limit. Please compress the PDF or upload clear JPG/PNG photos instead.'
       );
     }
     const dataUrl = await readFileAsDataUrl(file);
     if (dataUrl.length > MAX_DATA_URL_CHARS) {
-      throw new Error('Encoded PDF exceeds database size limit. Please use a smaller file.');
+      throw new Error('Encoded PDF exceeds the 5 MB upload limit. Please use a smaller file.');
     }
     return {
       fileName: file.name,
@@ -116,12 +127,12 @@ export async function prepareSignedCertificateFile(
 
   const rawDataUrl = await readFileAsDataUrl(file);
   const finalDataUrl =
-    rawDataUrl.length <= MAX_DATA_URL_CHARS
+    rawDataUrl.length <= MAX_IMAGE_TARGET_CHARS
       ? rawDataUrl
-      : await compressImageDataUrl(rawDataUrl, 1400, MAX_DATA_URL_CHARS, false);
+      : await compressImageDataUrl(rawDataUrl, 1800, MAX_IMAGE_TARGET_CHARS, false);
 
   if (finalDataUrl.length > MAX_DATA_URL_CHARS) {
-    throw new Error('Image could not be compressed below 800 KB. Please upload a smaller image.');
+    throw new Error('Image could not be compressed below 5 MB. Please upload a smaller image.');
   }
 
   const mimeMatch = finalDataUrl.match(/^data:([^;]+);/);

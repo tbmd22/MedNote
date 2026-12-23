@@ -4,6 +4,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -11,6 +12,7 @@ import {
   serverTimestamp,
   writeBatch,
   type Unsubscribe,
+  type WriteBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
@@ -21,11 +23,17 @@ import type {
   UploadedFileMeta,
   UploadedSignedDocument,
 } from '../types/mednote';
+import {
+  MAX_CHUNK_COUNT,
+  MAX_SINGLE_DOC_DATA_URL_CHARS,
+  splitDataUrlIntoChunks,
+} from '../utils/fileCompression';
 
 const REQUESTS_COLLECTION = 'requests';
 const RELEASES_COLLECTION = 'patient_releases';
 const FILES_COLLECTION = 'request_files';
 const PATIENT_UPLOADS_COLLECTION = 'patient_uploads';
+const CHUNKS_SUBCOLLECTION = 'chunks';
 
 function clampString(val: string | undefined, max: number): string {
   return (val ?? '').trim().slice(0, max);
@@ -74,6 +82,112 @@ function extractUploadedFileMeta(
     fileName: clampString(source.fileName, 200) || 'document.pdf',
     mimeType: clampString(source.mimeType, 80) || 'application/pdf',
     uploadedAt: clampString(source.uploadedAt, 40) || new Date().toISOString(),
+  };
+}
+
+/**
+ * Stages a file write into a Firestore WriteBatch.
+ * Files <= 840k chars use a single doc; larger PDFs/images (up to 5 MB)
+ * are split across a /chunks subcollection under the parent doc.
+ */
+function stageBinaryFileWrite(
+  batch: WriteBatch,
+  collectionName: string,
+  requestId: string,
+  meta: UploadedFileMeta,
+  dataUrl: string
+): void {
+  const cleanId = clampString(requestId, 32);
+  const parentRef = doc(db, collectionName, cleanId);
+
+  if (dataUrl.length <= MAX_SINGLE_DOC_DATA_URL_CHARS) {
+    batch.set(parentRef, {
+      requestId: cleanId,
+      fileName: meta.fileName,
+      mimeType: meta.mimeType,
+      dataUrl,
+      uploadedAt: meta.uploadedAt,
+      updatedAt: serverTimestamp(),
+    });
+    return;
+  }
+
+  const chunks = splitDataUrlIntoChunks(dataUrl);
+  if (chunks.length > MAX_CHUNK_COUNT) {
+    throw new Error('File exceeds the 5 MB upload limit. Please upload a smaller file.');
+  }
+
+  batch.set(parentRef, {
+    requestId: cleanId,
+    fileName: meta.fileName,
+    mimeType: meta.mimeType,
+    dataUrl: '',
+    chunkCount: chunks.length,
+    uploadedAt: meta.uploadedAt,
+    updatedAt: serverTimestamp(),
+  });
+
+  chunks.forEach((chunkData, index) => {
+    const chunkRef = doc(db, collectionName, cleanId, CHUNKS_SUBCOLLECTION, String(index));
+    batch.set(chunkRef, {
+      requestId: cleanId,
+      index,
+      data: chunkData,
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+/**
+ * Queues deletion of any existing chunk documents under a file parent doc.
+ */
+async function stageDeleteFileChunks(
+  batch: WriteBatch,
+  collectionName: string,
+  requestId: string
+): Promise<void> {
+  try {
+    const chunksQuery = query(
+      collection(db, collectionName, requestId, CHUNKS_SUBCOLLECTION),
+      limit(MAX_CHUNK_COUNT + 4)
+    );
+    const snap = await getDocs(chunksQuery);
+    snap.docs.forEach((d) => batch.delete(d.ref));
+  } catch {
+    // Ignore if subcollection does not exist or has no chunks
+  }
+}
+
+/**
+ * Reads a stored file (handling both single-doc and chunked formats).
+ */
+async function readStoredBinaryFile(
+  collectionName: string,
+  requestId: string,
+  fallbackName: string
+): Promise<UploadedSignedDocument | null> {
+  const snap = await getDoc(doc(db, collectionName, requestId));
+  if (!snap.exists()) return null;
+
+  const data = snap.data();
+  const chunkCount = typeof data.chunkCount === 'number' ? data.chunkCount : 0;
+  let dataUrl = String(data.dataUrl ?? '');
+
+  if (chunkCount > 0) {
+    const chunksQuery = query(
+      collection(db, collectionName, requestId, CHUNKS_SUBCOLLECTION),
+      orderBy('index', 'asc'),
+      limit(MAX_CHUNK_COUNT)
+    );
+    const chunkSnap = await getDocs(chunksQuery);
+    dataUrl = chunkSnap.docs.map((d) => String(d.data().data ?? '')).join('');
+  }
+
+  return {
+    fileName: String(data.fileName ?? fallbackName),
+    mimeType: String(data.mimeType ?? 'application/pdf'),
+    dataUrl,
+    uploadedAt: String(data.uploadedAt ?? ''),
   };
 }
 
@@ -204,7 +318,7 @@ function mapDocToMedNoteRequest(data: Record<string, unknown>): MedNoteRequest {
 
 /**
  * Patient submission: writes /requests/{id}, /patient_releases/{id},
- * and (when provided for Lab Result Interpretation) /patient_uploads/{id} atomically.
+ * and (when provided for Lab Result Interpretation) /patient_uploads/{id} (+ chunks) atomically.
  */
 export async function submitPatientRequestToCloud(req: MedNoteRequest): Promise<void> {
   const path = `${REQUESTS_COLLECTION}/${req.id}`;
@@ -219,15 +333,13 @@ export async function submitPatientRequestToCloud(req: MedNoteRequest): Promise<
     if (req.serviceId === 'lab_interpretation' && req.patientLabResultFile) {
       const meta = extractUploadedFileMeta(req.patientLabResultFile, req.labResultFileMeta);
       if (meta) {
-        const uploadRef = doc(db, PATIENT_UPLOADS_COLLECTION, req.id);
-        batch.set(uploadRef, {
-          requestId: clampString(req.id, 32),
-          fileName: meta.fileName,
-          mimeType: meta.mimeType,
-          dataUrl: req.patientLabResultFile.dataUrl,
-          uploadedAt: meta.uploadedAt,
-          updatedAt: serverTimestamp(),
-        });
+        stageBinaryFileWrite(
+          batch,
+          PATIENT_UPLOADS_COLLECTION,
+          req.id,
+          meta,
+          req.patientLabResultFile.dataUrl
+        );
       }
     }
 
@@ -238,44 +350,28 @@ export async function submitPatientRequestToCloud(req: MedNoteRequest): Promise<
 }
 
 /**
- * Fetches an uploaded signed PDF/image file for a given request ID.
+ * Fetches an uploaded signed PDF/image file for a given request ID (reassembling chunks if needed).
  */
 export async function fetchRequestSignedFile(
   requestId: string
 ): Promise<UploadedSignedDocument | null> {
   const path = `${FILES_COLLECTION}/${requestId}`;
   try {
-    const snap = await getDoc(doc(db, FILES_COLLECTION, requestId));
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    return {
-      fileName: String(data.fileName ?? 'signed-certificate.pdf'),
-      mimeType: String(data.mimeType ?? 'application/pdf'),
-      dataUrl: String(data.dataUrl ?? ''),
-      uploadedAt: String(data.uploadedAt ?? ''),
-    };
+    return await readStoredBinaryFile(FILES_COLLECTION, requestId, 'signed-certificate.pdf');
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
 /**
- * Admin-only: fetches a patient-uploaded laboratory result file for written interpretation.
+ * Admin-only: fetches a patient-uploaded laboratory result file (reassembling chunks if needed).
  */
 export async function fetchPatientLabResultFile(
   requestId: string
 ): Promise<UploadedSignedDocument | null> {
   const path = `${PATIENT_UPLOADS_COLLECTION}/${requestId}`;
   try {
-    const snap = await getDoc(doc(db, PATIENT_UPLOADS_COLLECTION, requestId));
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    return {
-      fileName: String(data.fileName ?? 'lab-result.pdf'),
-      mimeType: String(data.mimeType ?? 'application/pdf'),
-      dataUrl: String(data.dataUrl ?? ''),
-      uploadedAt: String(data.uploadedAt ?? ''),
-    };
+    return await readStoredBinaryFile(PATIENT_UPLOADS_COLLECTION, requestId, 'lab-result.pdf');
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -376,7 +472,7 @@ export function subscribeDoctorRequests(
 }
 
 /**
- * Admin update: updates /requests/{id}, /patient_releases/{id}, and /request_files/{id} atomically.
+ * Admin update: updates /requests/{id}, /patient_releases/{id}, and /request_files/{id} (+ chunks) atomically.
  */
 export async function saveDoctorUpdateToCloud(
   updated: MedNoteRequest,
@@ -411,17 +507,18 @@ export async function saveDoctorUpdateToCloud(
     };
 
     if (fileChange === 'upsert' && updated.uploadedSignedDocument && meta) {
+      await stageDeleteFileChunks(batch, FILES_COLLECTION, updated.id);
       reqUpdate.uploadedFileMeta = meta;
       relUpdate.uploadedFileMeta = meta;
-      batch.set(fileRef, {
-        requestId: clampString(updated.id, 32),
-        fileName: meta.fileName,
-        mimeType: meta.mimeType,
-        dataUrl: updated.uploadedSignedDocument.dataUrl,
-        uploadedAt: meta.uploadedAt,
-        updatedAt: serverTimestamp(),
-      });
+      stageBinaryFileWrite(
+        batch,
+        FILES_COLLECTION,
+        updated.id,
+        meta,
+        updated.uploadedSignedDocument.dataUrl
+      );
     } else if (fileChange === 'remove') {
+      await stageDeleteFileChunks(batch, FILES_COLLECTION, updated.id);
       reqUpdate.uploadedFileMeta = deleteField();
       relUpdate.uploadedFileMeta = deleteField();
       batch.delete(fileRef);
@@ -454,15 +551,13 @@ export async function createDoctorRecordsBatch(records: MedNoteRequest[]): Promi
       if (record.uploadedSignedDocument) {
         const meta = extractUploadedFileMeta(record.uploadedSignedDocument);
         if (meta) {
-          const fileRef = doc(db, FILES_COLLECTION, record.id);
-          batch.set(fileRef, {
-            requestId: clampString(record.id, 32),
-            fileName: meta.fileName,
-            mimeType: meta.mimeType,
-            dataUrl: record.uploadedSignedDocument.dataUrl,
-            uploadedAt: meta.uploadedAt,
-            updatedAt: serverTimestamp(),
-          });
+          stageBinaryFileWrite(
+            batch,
+            FILES_COLLECTION,
+            record.id,
+            meta,
+            record.uploadedSignedDocument.dataUrl
+          );
         }
       }
     }
@@ -474,12 +569,14 @@ export async function createDoctorRecordsBatch(records: MedNoteRequest[]): Promi
 
 /**
  * Admin permanent purge: deletes /requests/{id}, /patient_releases/{id},
- * /request_files/{id}, and /patient_uploads/{id}.
+ * /request_files/{id} (+ chunks), and /patient_uploads/{id} (+ chunks).
  */
 export async function deleteDoctorRequestFromCloud(requestId: string): Promise<void> {
   const path = `${REQUESTS_COLLECTION}/${requestId}`;
   try {
     const batch = writeBatch(db);
+    await stageDeleteFileChunks(batch, FILES_COLLECTION, requestId);
+    await stageDeleteFileChunks(batch, PATIENT_UPLOADS_COLLECTION, requestId);
     batch.delete(doc(db, REQUESTS_COLLECTION, requestId));
     batch.delete(doc(db, RELEASES_COLLECTION, requestId));
     batch.delete(doc(db, FILES_COLLECTION, requestId));

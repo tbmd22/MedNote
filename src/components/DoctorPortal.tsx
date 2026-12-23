@@ -823,7 +823,7 @@ export function DoctorPortal({
                         Option A: Upload Signed Certificate / Lab Request (PDF or Image)
                       </h3>
                       <p className="text-[11px] text-slate-600 mt-0.5">
-                        Upload an already-signed PDF (&le;600 KB) or JPG/PNG photo so the patient can download it using their Reference ID.
+                        Upload an already-signed PDF (&le;5 MB) or JPG/PNG photo so the patient can download it using their Reference ID.
                       </p>
                     </div>
                     <button
@@ -1397,7 +1397,7 @@ export function DoctorPortal({
                   htmlFor="quick-cert-file"
                   className="block text-xs font-medium text-slate-800 mb-1"
                 >
-                  Signed Certificate File (PDF &le;600 KB, PNG, JPG) <span className="text-rose-600">*</span>
+                  Signed Certificate File (PDF &le;5 MB, PNG, JPG) <span className="text-rose-600">*</span>
                 </label>
                 <input
                   id="quick-cert-file"
