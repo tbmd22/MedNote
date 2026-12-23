@@ -101,9 +101,9 @@ export const SERVICES: ServiceOption[] = [
     id: 'lab_interpretation',
     title: 'Lab Result Interpretation',
     shortTitle: 'Lab Result Interpretation',
-    documentTitle: 'WRITTEN LABORATORY RESULT INTERPRETATION',
+    documentTitle: 'TYPEWRITTEN LABORATORY RESULT INTERPRETATION',
     fee: SERVICE_FEES.lab_interpretation,
-    description: 'Written doctor review of results (no video call)',
+    description: 'Typewritten doctor review of results (no video call)',
     notesPrompt: 'Typed Lab Values / Symptoms / Questions',
     notesPlaceholder:
       'Share your symptoms, medical history, or questions about your results. If you did not upload a file, you may also type or paste your lab values here.',
@@ -167,3 +167,21 @@ export const LAB_RESULT_CATEGORIES: string[] = [
   'Ultrasound',
   'Other Lab / Diagnostic Test',
 ];
+
+/**
+ * Standard medico-legal and telemedicine disclaimers printed automatically
+ * on official issued documents (safe for public/patient documents; contains no physician PII).
+ */
+export const OFFICIAL_SERVICE_DISCLAIMERS: Record<ServiceId, string> = {
+  medcert:
+    'Issued following an asynchronous written clinical evaluation (no face-to-face physical examination conducted) based on patient-reported symptoms and history. Not valid for medico-legal, court, insurance litigation, or disability claim purposes. Seek immediate in-person or emergency care for severe or worsening symptoms.',
+  fit_to_work:
+    'Issued following an asynchronous written review (no face-to-face physical examination conducted) based on self-reported recovery and clinical history. For safety-sensitive, physically demanding, or regulated occupations, correlate with required in-person physical examination and diagnostics. Not valid for medico-legal purposes.',
+  lab_request:
+    'Laboratory and diagnostic request issued based on written clinical assessment. Please confirm fasting or specimen preparation instructions with your accredited laboratory. Final results must be correlated and interpreted by a licensed physician. Proceed to an emergency room immediately if urgent symptoms develop.',
+  lab_interpretation:
+    'Typewritten laboratory result interpretation prepared asynchronously by a PRC-licensed physician (no face-to-face visit or video consultation conducted) based solely on the submitted results and self-reported history. This report does not replace an in-person physical examination or definitive diagnosis and is not valid for medico-legal purposes. Seek urgent care for severe or worsening symptoms.',
+  pregnancy_lab:
+    'Laboratory and diagnostic request issued based on written clinical assessment. Results must be interpreted by a licensed physician.',
+};
+

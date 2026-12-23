@@ -29,7 +29,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'burgoterence@gmail.com' ||
+        request.auth.token.email.lower() == 'burgoterence@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -317,12 +317,12 @@ service cloud.firestore {
       allow get: if isValidRequestId(requestId) && isAdmin();
       allow list: if isAdmin();
 
-      allow create: if isValidNewPatientRequest(requestId, incoming()) || (
+      allow create: if (
         isAdmin() &&
         isValidMedNoteRequestBase(requestId, incoming()) &&
         incoming().createdAtServer == request.time &&
         incoming().updatedAt == request.time
-      );
+      ) || isValidNewPatientRequest(requestId, incoming());
 
       allow update: if isAdmin() &&
         isValidMedNoteRequestBase(requestId, incoming()) &&
@@ -347,12 +347,12 @@ service cloud.firestore {
       allow get: if isValidRequestId(requestId);
       allow list: if isAdmin();
 
-      allow create: if isValidNewPatientRelease(requestId, incoming()) || (
+      allow create: if (
         isAdmin() &&
         isValidPatientReleaseBase(requestId, incoming()) &&
         incoming().createdAtServer == request.time &&
         incoming().updatedAt == request.time
-      );
+      ) || isValidNewPatientRelease(requestId, incoming());
 
       allow update: if isAdmin() &&
         isValidPatientReleaseBase(requestId, incoming()) &&

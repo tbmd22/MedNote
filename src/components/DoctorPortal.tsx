@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  BookmarkCheck,
   Check,
   CheckCircle2,
   ClipboardCheck,
   DatabaseZap,
   FileCheck,
+  FileText,
   FileUp,
+  LayoutTemplate,
   Loader2,
   LogOut,
   Mail,
@@ -15,14 +18,25 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
   DEFAULT_PHYSICIAN_SIGNATURE_PATH,
+  DEFAULT_SELECTED_GENERAL_LABS,
   GENERAL_MEDICINE_LABS,
   LAB_RESULT_CATEGORIES,
+  OFFICIAL_SERVICE_DISCLAIMERS,
   SERVICES,
 } from '../config/mednoteConfig';
+import {
+  CLINICAL_TEMPLATES,
+  DISCLAIMER_PRESETS,
+  loadSavedDoctorProfile,
+  saveDoctorProfile,
+  type ClinicalTemplate,
+  type SavedDoctorProfile,
+} from '../config/doctorTemplates';
 import { formatFirebaseQuotaOrPermissionMessage } from '../firebase';
 import {
   fetchPatientLabResultFile,
@@ -79,6 +93,35 @@ const EMPTY_DOCTOR_DATA: DoctorIssuanceData = {
   issuedAt: '',
 };
 
+type ActiveServiceId = Exclude<ServiceId, 'pregnancy_lab'>;
+
+function getTemplateKey(serviceId: ServiceId): ActiveServiceId {
+  return serviceId === 'pregnancy_lab' ? 'lab_request' : serviceId;
+}
+
+function appendDisclaimerText(current: string, text: string): string {
+  const trimmed = current.trim();
+  if (trimmed.includes(text)) return current;
+  return trimmed ? `${trimmed}\n\n${text}` : text;
+}
+
+function validateDoctorSignOff(doctor: DoctorIssuanceData): string | null {
+  if (!doctor.physicianName.trim()) {
+    return 'Please enter the Attending Physician Name before issuing.';
+  }
+  if (!doctor.prcLicenseNumber.trim()) {
+    return 'Please enter the PRC License Number before issuing.';
+  }
+  const hasSig =
+    doctor.signatureMode === 'typed'
+      ? Boolean(doctor.typedSignature.trim())
+      : Boolean(doctor.drawnSignatureDataUrl);
+  if (!hasSig) {
+    return 'Please add a physician signature (Saved, Draw, Upload, or Type) before issuing.';
+  }
+  return null;
+}
+
 export function DoctorPortal({
   requests,
   isAuthReady,
@@ -121,6 +164,31 @@ export function DoctorPortal({
   const [quickError, setQuickError] = useState('');
   const [isQuickSaving, setIsQuickSaving] = useState(false);
 
+  // Saved physician profile, clinical template & direct sign-off states
+  const [savedProfile, setSavedProfile] = useState<SavedDoctorProfile | null>(() =>
+    loadSavedDoctorProfile()
+  );
+  const [profileSavedNotice, setProfileSavedNotice] = useState(false);
+  const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null);
+  const [issueValidationError, setIssueValidationError] = useState('');
+  const [issuedSuccessRef, setIssuedSuccessRef] = useState<string | null>(null);
+
+  // "+ New From Template" modal state
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [tplServiceId, setTplServiceId] = useState<ActiveServiceId>('medcert');
+  const [tplPatientName, setTplPatientName] = useState('');
+  const [tplAge, setTplAge] = useState('');
+  const [tplSex, setTplSex] = useState<'Female' | 'Male'>('Female');
+  const [tplEmail, setTplEmail] = useState('');
+  const [tplMobile, setTplMobile] = useState('');
+  const [tplNotes, setTplNotes] = useState('');
+  const [tplRefId, setTplRefId] = useState('');
+  const [tplDoctor, setTplDoctor] = useState<DoctorIssuanceData>(EMPTY_DOCTOR_DATA);
+  const [tplLabs, setTplLabs] = useState<string[]>([]);
+  const [tplError, setTplError] = useState('');
+  const [isTplSaving, setIsTplSaving] = useState(false);
+  const [tplAppliedId, setTplAppliedId] = useState<string | null>(null);
+
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return requests.filter((item) => {
@@ -159,10 +227,31 @@ export function DoctorPortal({
 
   useEffect(() => {
     if (!selectedRequest) return;
-    setDraftDoctor({
-      ...EMPTY_DOCTOR_DATA,
-      ...selectedRequest.doctorData,
-    });
+    const existingDoctor = selectedRequest.doctorData;
+    const shouldPrefillFromProfile =
+      selectedRequest.status === 'Pending Review' &&
+      Boolean(savedProfile) &&
+      !existingDoctor?.physicianName?.trim() &&
+      !existingDoctor?.prcLicenseNumber?.trim();
+
+    setDraftDoctor(
+      shouldPrefillFromProfile && savedProfile
+        ? {
+            ...EMPTY_DOCTOR_DATA,
+            ...existingDoctor,
+            physicianName: savedProfile.physicianName,
+            credentials: savedProfile.credentials || 'MD',
+            prcLicenseNumber: savedProfile.prcLicenseNumber,
+            signatureMode: savedProfile.signatureMode,
+            typedSignature: savedProfile.typedSignature,
+            drawnSignatureDataUrl:
+              savedProfile.drawnSignatureDataUrl || DEFAULT_PHYSICIAN_SIGNATURE_PATH,
+          }
+        : {
+            ...EMPTY_DOCTOR_DATA,
+            ...existingDoctor,
+          }
+    );
     setDraftLabs(
       selectedRequest.labRequest?.selectedLabs ??
         selectedRequest.prenatal?.selectedLabs ??
@@ -174,6 +263,8 @@ export function DoctorPortal({
     setPatientLabError('');
     setConfirmDeleteId(null);
     setSavedNotice(false);
+    setAppliedTemplateId(null);
+    setIssueValidationError('');
     setUploadError('');
     setActionError('');
   }, [selectedRequest?.id]);
@@ -405,8 +496,8 @@ export function DoctorPortal({
   const handleQuickSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setQuickError('');
-    if (!quickName.trim()) {
-      setQuickError('Please enter the patient full name.');
+    if (quickName.trim().length < 2) {
+      setQuickError('Please enter the patient full name (at least 2 characters).');
       return;
     }
     if (!quickFile) {
@@ -416,7 +507,7 @@ export function DoctorPortal({
 
     const svc = getServiceById(quickServiceId);
     const existingIds = new Set(requests.map((r) => r.id));
-    const cleanedRef = quickRefId.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const cleanedRef = quickRefId.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
     const finalId =
       cleanedRef.length >= 4 ? cleanedRef : generateReferenceId(existingIds);
     const nowIso = new Date().toISOString();
@@ -494,6 +585,213 @@ export function DoctorPortal({
     setDraftLabs((prev) =>
       prev.includes(lab) ? prev.filter((item) => item !== lab) : [...prev, lab]
     );
+  };
+
+  const handleSaveDefaultProfile = () => {
+    const profile: SavedDoctorProfile = {
+      physicianName: draftDoctor.physicianName.trim(),
+      credentials: draftDoctor.credentials.trim() || 'MD',
+      prcLicenseNumber: draftDoctor.prcLicenseNumber.trim(),
+      signatureMode: draftDoctor.signatureMode,
+      typedSignature: draftDoctor.typedSignature,
+      drawnSignatureDataUrl: draftDoctor.drawnSignatureDataUrl,
+    };
+    saveDoctorProfile(profile);
+    setSavedProfile(profile);
+    setProfileSavedNotice(true);
+    setTimeout(() => setProfileSavedNotice(false), 2400);
+  };
+
+  const handleApplyProfileToDraft = () => {
+    if (!savedProfile) return;
+    setDraftDoctor((prev) => ({
+      ...prev,
+      physicianName: savedProfile.physicianName,
+      credentials: savedProfile.credentials || 'MD',
+      prcLicenseNumber: savedProfile.prcLicenseNumber,
+      signatureMode: savedProfile.signatureMode,
+      typedSignature: savedProfile.typedSignature,
+      drawnSignatureDataUrl:
+        savedProfile.drawnSignatureDataUrl || DEFAULT_PHYSICIAN_SIGNATURE_PATH,
+    }));
+    setIssueValidationError('');
+  };
+
+  const handleApplyTemplate = (tpl: ClinicalTemplate) => {
+    setDraftDoctor((prev) => ({
+      ...prev,
+      findingsOrAssessment: tpl.findingsOrAssessment,
+      restDaysOrClearance: tpl.restDaysOrClearance,
+      recommendationsOrRemarks: tpl.recommendationsOrRemarks,
+    }));
+    if (tpl.selectedLabs && tpl.selectedLabs.length > 0) {
+      setDraftLabs(tpl.selectedLabs);
+    }
+    setAppliedTemplateId(tpl.id);
+    setIssueValidationError('');
+  };
+
+  const handleSignAndIssue = async () => {
+    if (!selectedRequest) return;
+    const validationError = validateDoctorSignOff(draftDoctor);
+    if (validationError) {
+      setIssueValidationError(validationError);
+      return;
+    }
+    setIssueValidationError('');
+    await persistChanges('Issued');
+    setIssuedSuccessRef(selectedRequest.id);
+  };
+
+  const handleOpenNewTemplateModal = () => {
+    const existingIds = new Set(requests.map((r) => r.id));
+    setTplRefId(generateReferenceId(existingIds));
+    setTplServiceId('medcert');
+    setTplPatientName('');
+    setTplAge('');
+    setTplSex('Female');
+    setTplEmail('');
+    setTplMobile('');
+    setTplNotes('');
+    setTplLabs([]);
+    setTplAppliedId(null);
+    setTplError('');
+    setTplDoctor(
+      savedProfile
+        ? {
+            ...EMPTY_DOCTOR_DATA,
+            physicianName: savedProfile.physicianName,
+            credentials: savedProfile.credentials || 'MD',
+            prcLicenseNumber: savedProfile.prcLicenseNumber,
+            signatureMode: savedProfile.signatureMode,
+            typedSignature: savedProfile.typedSignature,
+            drawnSignatureDataUrl:
+              savedProfile.drawnSignatureDataUrl || DEFAULT_PHYSICIAN_SIGNATURE_PATH,
+          }
+        : { ...EMPTY_DOCTOR_DATA }
+    );
+    setShowTemplateModal(true);
+  };
+
+  const handleTplServiceChange = (nextService: ActiveServiceId) => {
+    setTplServiceId(nextService);
+    setTplAppliedId(null);
+    setTplLabs(
+      nextService === 'lab_request' ? [...DEFAULT_SELECTED_GENERAL_LABS] : []
+    );
+    setTplDoctor((prev) => ({
+      ...prev,
+      findingsOrAssessment: '',
+      restDaysOrClearance: '',
+      recommendationsOrRemarks: '',
+    }));
+  };
+
+  const handleApplyModalTemplate = (tpl: ClinicalTemplate) => {
+    setTplDoctor((prev) => ({
+      ...prev,
+      findingsOrAssessment: tpl.findingsOrAssessment,
+      restDaysOrClearance: tpl.restDaysOrClearance,
+      recommendationsOrRemarks: tpl.recommendationsOrRemarks,
+    }));
+    if (tpl.selectedLabs && tpl.selectedLabs.length > 0) {
+      setTplLabs(tpl.selectedLabs);
+    }
+    setTplAppliedId(tpl.id);
+    setTplError('');
+  };
+
+  const handleToggleTplLab = (lab: string) => {
+    setTplLabs((prev) =>
+      prev.includes(lab) ? prev.filter((item) => item !== lab) : [...prev, lab]
+    );
+  };
+
+  const handleSubmitNewTemplate = async (e: FormEvent) => {
+    e.preventDefault();
+    setTplError('');
+
+    if (tplPatientName.trim().length < 2) {
+      setTplError('Please enter the patient full name (at least 2 characters).');
+      return;
+    }
+    if (!tplAge.trim()) {
+      setTplError('Please enter the patient age.');
+      return;
+    }
+    const signOffErr = validateDoctorSignOff(tplDoctor);
+    if (signOffErr) {
+      setTplError(signOffErr);
+      return;
+    }
+    if (tplServiceId === 'lab_request' && tplLabs.length === 0) {
+      setTplError('Please select at least one laboratory or diagnostic test.');
+      return;
+    }
+    if (tplServiceId !== 'lab_request' && !tplDoctor.findingsOrAssessment.trim()) {
+      setTplError('Please enter findings/assessment or select a clinical template.');
+      return;
+    }
+
+    const svc = getServiceById(tplServiceId);
+    const existingIds = new Set(requests.map((r) => r.id));
+    const cleanedRef = tplRefId.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
+    const finalId =
+      cleanedRef.length >= 4 ? cleanedRef : generateReferenceId(existingIds);
+    const nowIso = new Date().toISOString();
+    const isLabFlow =
+      tplServiceId === 'lab_request' || tplServiceId === 'lab_interpretation';
+
+    const record: MedNoteRequest = {
+      id: finalId,
+      createdAt: nowIso,
+      serviceId: svc.id,
+      serviceName: svc.title,
+      fee: svc.fee,
+      fullName: tplPatientName.trim(),
+      ageSex: `${tplAge.trim()} / ${tplSex}`.slice(0, 40),
+      email: tplEmail.trim() || 'walkin@clinic.local',
+      mobileNumber: tplMobile.trim() || 'On File',
+      clinicalNotes:
+        tplNotes.trim() || 'Created and signed directly in Doctor Portal using template.',
+      paymentApp: 'GCash',
+      paymentReferenceNumber: 'DIRECT-ISSUE',
+      privacyConsentAccepted: true,
+      status: 'Issued',
+      labRequest: isLabFlow ? { selectedLabs: tplLabs } : undefined,
+      doctorData: {
+        ...tplDoctor,
+        issuedAt: nowIso,
+      },
+    };
+
+    setIsTplSaving(true);
+    try {
+      await onCreateManualRecord(record);
+      saveDoctorProfile({
+        physicianName: tplDoctor.physicianName.trim(),
+        credentials: tplDoctor.credentials.trim() || 'MD',
+        prcLicenseNumber: tplDoctor.prcLicenseNumber.trim(),
+        signatureMode: tplDoctor.signatureMode,
+        typedSignature: tplDoctor.typedSignature,
+        drawnSignatureDataUrl: tplDoctor.drawnSignatureDataUrl,
+      });
+      setSavedProfile({
+        physicianName: tplDoctor.physicianName.trim(),
+        credentials: tplDoctor.credentials.trim() || 'MD',
+        prcLicenseNumber: tplDoctor.prcLicenseNumber.trim(),
+        signatureMode: tplDoctor.signatureMode,
+        typedSignature: tplDoctor.typedSignature,
+        drawnSignatureDataUrl: tplDoctor.drawnSignatureDataUrl,
+      });
+      setSelectedId(record.id);
+      setIssuedSuccessRef(record.id);
+      setShowTemplateModal(false);
+    } catch (error) {
+      setTplError(formatFirebaseQuotaOrPermissionMessage(error));
+    } finally {
+      setIsTplSaving(false);
+    }
   };
 
   const handleGoogleSignInClick = async () => {
@@ -620,8 +918,17 @@ export function DoctorPortal({
 
           <button
             type="button"
-            onClick={handleOpenQuickUpload}
+            onClick={handleOpenNewTemplateModal}
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#d92140] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#be1936] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d92140]"
+          >
+            <LayoutTemplate className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>New From Template</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenQuickUpload}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#fecdd6] bg-[#fff1f3] px-3.5 py-2 text-xs font-semibold text-[#be1936] transition-colors hover:bg-[#ffe4e8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d92140]"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Upload Signed Cert</span>
@@ -630,10 +937,10 @@ export function DoctorPortal({
           <button
             type="button"
             onClick={handleLoadSamples}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#fecdd6] bg-[#fff1f3] px-3.5 py-2 text-xs font-semibold text-[#be1936] transition-colors hover:bg-[#ffe4e8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d92140]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d92140]"
           >
             <DatabaseZap className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Load Sample Requests</span>
+            <span>Samples</span>
           </button>
 
           <button
@@ -653,6 +960,29 @@ export function DoctorPortal({
           className="no-print rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700"
         >
           {actionError || syncError}
+        </div>
+      )}
+
+      {issuedSuccessRef && (
+        <div
+          role="status"
+          className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+            <span>
+              Signed &amp; issued live to patient app — Reference ID{' '}
+              <strong className="font-mono-tabular">{issuedSuccessRef}</strong>. The patient can now download it immediately.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIssuedSuccessRef(null)}
+            aria-label="Dismiss confirmation"
+            className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -972,9 +1302,70 @@ export function DoctorPortal({
 
                 {/* Option B: Built-in Document Generator */}
                 <div className="space-y-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Option B: Generate &amp; Sign Certificate Below
-                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Option B: Fill Template, Sign &amp; Issue Directly
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {savedProfile && (
+                        <button
+                          type="button"
+                          onClick={handleApplyProfileToDraft}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#fecdd6] hover:bg-[#fff5f7] hover:text-[#be1936]"
+                        >
+                          <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Auto-Fill Profile</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleSaveDefaultProfile}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#fecdd6] bg-[#fff5f7] px-2.5 py-1 text-[11px] font-semibold text-[#be1936] hover:bg-[#ffe4e8]"
+                      >
+                        <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {profileSavedNotice ? 'Saved as Default!' : 'Save as My Default'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Clinical Templates */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#181d25]">
+                        <FileText className="h-3.5 w-3.5 text-[#d92140]" aria-hidden="true" />
+                        Quick Clinical Templates ({getServiceById(getTemplateKey(selectedRequest.serviceId)).shortTitle})
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Click to fill, then edit &amp; sign below
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {CLINICAL_TEMPLATES[getTemplateKey(selectedRequest.serviceId)].map((tpl) => {
+                        const isActive = appliedTemplateId === tpl.id;
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => handleApplyTemplate(tpl)}
+                            className={`rounded-xl border p-2.5 text-left transition-colors ${
+                              isActive
+                                ? 'border-[#d92140] bg-[#fff5f7] ring-1 ring-[#d92140]/20'
+                                : 'border-slate-200 bg-white hover:border-[#fda4b4] hover:bg-[#fff9fa]'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold text-[#181d25] leading-snug">
+                              {tpl.label}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-slate-500 truncate">
+                              {tpl.summary}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
@@ -1161,6 +1552,34 @@ export function DoctorPortal({
                         }
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none focus:ring-2 focus:ring-[#d92140]/20"
                       />
+
+                      {/* One-Click Disclaimer Clause Presets */}
+                      <div className="mt-2 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500">
+                          <span className="font-medium text-slate-600">Add optional disclaimer clause:</span>
+                          <span>Standard service disclaimer is auto-printed below</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {DISCLAIMER_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() =>
+                                setDraftDoctor((prev) => ({
+                                  ...prev,
+                                  recommendationsOrRemarks: appendDisclaimerText(
+                                    prev.recommendationsOrRemarks,
+                                    preset.text
+                                  ),
+                                }))
+                              }
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-[#fecdd6] hover:bg-[#fff5f7] hover:text-[#be1936]"
+                            >
+                              + {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -1181,29 +1600,38 @@ export function DoctorPortal({
                   />
                 </div>
 
+                {issueValidationError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+                  >
+                    {issueValidationError}
+                  </div>
+                )}
+
                 {/* Action Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200 pt-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={isSaving}
-                      onClick={() => persistChanges('Issued')}
+                      onClick={handleSignAndIssue}
                       className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#d92140] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#be1936] disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d92140]"
                     >
                       {isSaving ? (
                         <>
                           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                          <span>Saving...</span>
+                          <span>Issuing...</span>
                         </>
                       ) : savedNotice ? (
                         <>
                           <Check className="h-4 w-4" aria-hidden="true" />
-                          <span>Saved &amp; Marked Issued</span>
+                          <span>Issued Live to Patient</span>
                         </>
                       ) : (
                         <>
                           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                          <span>Mark as Issued</span>
+                          <span>Sign &amp; Issue Directly to Patient</span>
                         </>
                       )}
                     </button>
@@ -1439,6 +1867,411 @@ export function DoctorPortal({
                     </>
                   ) : (
                     <span>Save &amp; Issue Certificate</span>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* "+ New From Template" Quick Direct-Issue Modal */}
+      {showTemplateModal && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tpl-modal-title"
+        >
+          <div className="my-6 w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3.5">
+              <div>
+                <h2 id="tpl-modal-title" className="text-base font-bold text-[#181d25]">
+                  New Document From Template
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Create, fill, sign, and publish a document directly to the app for walk-in or offline patients.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTemplateModal(false)}
+                aria-label="Close modal"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitNewTemplate} className="mt-4 space-y-4">
+              {/* Document Type & Ref ID */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label htmlFor="tpl-service" className="block text-xs font-medium text-slate-800 mb-1">
+                    Document Type
+                  </label>
+                  <select
+                    id="tpl-service"
+                    value={tplServiceId}
+                    onChange={(e) => handleTplServiceChange(e.target.value as ActiveServiceId)}
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  >
+                    {SERVICES.map((svc) => (
+                      <option key={svc.id} value={svc.id}>
+                        {svc.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="tpl-ref-id" className="block text-xs font-medium text-slate-800 mb-1">
+                    Reference ID
+                  </label>
+                  <input
+                    id="tpl-ref-id"
+                    type="text"
+                    value={tplRefId}
+                    onChange={(e) => setTplRefId(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono-tabular font-semibold text-[#d92140] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Patient Details */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-6">
+                  <label htmlFor="tpl-patient-name" className="block text-xs font-medium text-slate-800 mb-1">
+                    Patient Full Name <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="tpl-patient-name"
+                    type="text"
+                    required
+                    value={tplPatientName}
+                    onChange={(e) => setTplPatientName(e.target.value)}
+                    placeholder="Dela Cruz, Juan Santos"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label htmlFor="tpl-age" className="block text-xs font-medium text-slate-800 mb-1">
+                    Age <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="tpl-age"
+                    type="number"
+                    min={0}
+                    max={120}
+                    required
+                    value={tplAge}
+                    onChange={(e) => setTplAge(e.target.value)}
+                    placeholder="28"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label htmlFor="tpl-sex" className="block text-xs font-medium text-slate-800 mb-1">
+                    Sex
+                  </label>
+                  <select
+                    id="tpl-sex"
+                    value={tplSex}
+                    onChange={(e) => setTplSex(e.target.value as 'Female' | 'Male')}
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  >
+                    <option value="Female">Female</option>
+                    <option value="Male">Male</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="tpl-email" className="block text-xs font-medium text-slate-800 mb-1">
+                    Patient Email (optional)
+                  </label>
+                  <input
+                    id="tpl-email"
+                    type="email"
+                    value={tplEmail}
+                    onChange={(e) => setTplEmail(e.target.value)}
+                    placeholder="patient@email.com"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="tpl-mobile" className="block text-xs font-medium text-slate-800 mb-1">
+                    Mobile Number (optional)
+                  </label>
+                  <input
+                    id="tpl-mobile"
+                    type="tel"
+                    value={tplMobile}
+                    onChange={(e) => setTplMobile(e.target.value)}
+                    placeholder="0917 123 4567"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Clinical Templates Picker */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="text-xs font-semibold text-[#181d25]">
+                  Pick a Clinical Template
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {CLINICAL_TEMPLATES[tplServiceId].map((tpl) => {
+                    const active = tplAppliedId === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => handleApplyModalTemplate(tpl)}
+                        className={`rounded-xl border p-2 text-left transition-colors ${
+                          active
+                            ? 'border-[#d92140] bg-[#fff5f7] ring-1 ring-[#d92140]/20'
+                            : 'border-slate-200 bg-white hover:border-[#fda4b4]'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-[#181d25] leading-snug">
+                          {tpl.label}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 truncate">
+                          {tpl.summary}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Lab Tests Checkboxes */}
+              {(tplServiceId === 'lab_request' || tplServiceId === 'lab_interpretation') && (
+                <div className="rounded-xl border border-[#fecdd6] bg-[#fff5f7] p-3 space-y-2">
+                  <div className="text-xs font-semibold text-[#181d25]">
+                    {tplServiceId === 'lab_interpretation'
+                      ? 'Reviewed Lab Result Categories'
+                      : 'Requested Laboratory / Diagnostic Tests'}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 max-h-40 overflow-y-auto pr-1">
+                    {(tplServiceId === 'lab_interpretation'
+                      ? LAB_RESULT_CATEGORIES
+                      : GENERAL_MEDICINE_LABS.map((l) => l.name)
+                    ).map((lab) => (
+                      <label
+                        key={lab}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={tplLabs.includes(lab)}
+                          onChange={() => handleToggleTplLab(lab)}
+                          className="accent-[#d92140] h-3.5 w-3.5"
+                        />
+                        <span className="text-slate-800 leading-snug">{lab}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Physician Identity */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="tpl-physician-name" className="block text-xs font-medium text-slate-800 mb-1">
+                    Physician Name <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="tpl-physician-name"
+                    type="text"
+                    required
+                    value={tplDoctor.physicianName}
+                    onChange={(e) =>
+                      setTplDoctor({ ...tplDoctor, physicianName: e.target.value })
+                    }
+                    placeholder="Dr. Juan D. Santos"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="tpl-credentials" className="block text-xs font-medium text-slate-800 mb-1">
+                    Credentials
+                  </label>
+                  <input
+                    id="tpl-credentials"
+                    type="text"
+                    value={tplDoctor.credentials}
+                    onChange={(e) =>
+                      setTplDoctor({ ...tplDoctor, credentials: e.target.value })
+                    }
+                    placeholder="MD"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="tpl-prc" className="block text-xs font-medium text-slate-800 mb-1">
+                    PRC License No. <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="tpl-prc"
+                    type="text"
+                    required
+                    value={tplDoctor.prcLicenseNumber}
+                    onChange={(e) =>
+                      setTplDoctor({ ...tplDoctor, prcLicenseNumber: e.target.value })
+                    }
+                    placeholder="0123456"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono-tabular text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Clinical Content */}
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="tpl-findings" className="block text-xs font-medium text-slate-800 mb-1">
+                    {tplServiceId === 'lab_interpretation'
+                      ? 'Summary of Findings / Key Lab Values'
+                      : tplServiceId === 'lab_request'
+                        ? 'Clinical Indication / Impression'
+                        : 'Clinical Findings / Impression'}
+                  </label>
+                  <textarea
+                    id="tpl-findings"
+                    rows={2}
+                    value={tplDoctor.findingsOrAssessment}
+                    onChange={(e) =>
+                      setTplDoctor({ ...tplDoctor, findingsOrAssessment: e.target.value })
+                    }
+                    placeholder="Select a template above or type findings..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+
+                {tplServiceId !== 'lab_request' && (
+                  <div>
+                    <label htmlFor="tpl-clearance" className="block text-xs font-medium text-slate-800 mb-1">
+                      {tplServiceId === 'fit_to_work'
+                        ? 'Fit-to-Work Clearance Statement'
+                        : tplServiceId === 'lab_interpretation'
+                          ? 'Overall Interpretation Status'
+                          : 'Rest Days / Excuse Statement'}
+                    </label>
+                    <input
+                      id="tpl-clearance"
+                      type="text"
+                      value={tplDoctor.restDaysOrClearance}
+                      onChange={(e) =>
+                        setTplDoctor({ ...tplDoctor, restDaysOrClearance: e.target.value })
+                      }
+                      className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="tpl-remarks" className="block text-xs font-medium text-slate-800 mb-1">
+                    Recommendations / Remarks
+                  </label>
+                  <textarea
+                    id="tpl-remarks"
+                    rows={2}
+                    value={tplDoctor.recommendationsOrRemarks}
+                    onChange={(e) =>
+                      setTplDoctor({ ...tplDoctor, recommendationsOrRemarks: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {DISCLAIMER_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() =>
+                          setTplDoctor((prev) => ({
+                            ...prev,
+                            recommendationsOrRemarks: appendDisclaimerText(
+                              prev.recommendationsOrRemarks,
+                              preset.text
+                            ),
+                          }))
+                        }
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-medium text-slate-700 hover:border-[#fecdd6] hover:bg-[#fff5f7] hover:text-[#be1936]"
+                      >
+                        + {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="tpl-notes" className="block text-xs font-medium text-slate-800 mb-1">
+                    Internal Intake / Reason Note (optional)
+                  </label>
+                  <input
+                    id="tpl-notes"
+                    type="text"
+                    value={tplNotes}
+                    onChange={(e) => setTplNotes(e.target.value)}
+                    placeholder="e.g., Walk-in review / direct request"
+                    className="w-full min-h-[38px] rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#181d25] focus:border-[#d92140] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Auto-Included Disclaimer Notice */}
+              <div className="rounded-xl border border-slate-200 bg-[#fbfbfc] p-3 text-[11px] leading-relaxed text-slate-600">
+                <span className="font-bold uppercase tracking-wider text-slate-700">
+                  Auto-Printed Disclaimer:{' '}
+                </span>
+                {OFFICIAL_SERVICE_DISCLAIMERS[tplServiceId]}
+              </div>
+
+              {/* Signature Pad */}
+              <SignaturePad
+                mode={tplDoctor.signatureMode}
+                typedSignature={tplDoctor.typedSignature}
+                drawnSignatureDataUrl={tplDoctor.drawnSignatureDataUrl}
+                onModeChange={(signatureMode) =>
+                  setTplDoctor({ ...tplDoctor, signatureMode })
+                }
+                onTypedChange={(typedSignature) =>
+                  setTplDoctor({ ...tplDoctor, typedSignature })
+                }
+                onDrawnChange={(drawnSignatureDataUrl) =>
+                  setTplDoctor({ ...tplDoctor, drawnSignatureDataUrl })
+                }
+              />
+
+              {tplError && (
+                <p className="text-xs font-medium text-rose-600" role="alert">
+                  {tplError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowTemplateModal(false)}
+                  className="min-h-[40px] rounded-xl px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isTplSaving}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#d92140] px-4 py-2 text-xs font-semibold text-white hover:bg-[#be1936] disabled:opacity-65"
+                >
+                  {isTplSaving ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      <span>Issuing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Sign &amp; Issue to App</span>
+                    </>
                   )}
                 </button>
               </div>

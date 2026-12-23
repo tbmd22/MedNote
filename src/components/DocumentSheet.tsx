@@ -3,6 +3,7 @@ import {
   CLINIC_INFO,
   CLINIC_LOGO_PATH,
   MEDNOTE_LOGO_PATH,
+  OFFICIAL_SERVICE_DISCLAIMERS,
 } from '../config/mednoteConfig';
 import type { DoctorIssuanceData, MedNoteRequest } from '../types/mednote';
 import { formatClinicalDate, getServiceById } from '../utils/dateAndId';
@@ -179,7 +180,7 @@ export function DocumentSheet({
             ) : isLabInterpretation ? (
               <>
                 <p className="text-xs sm:text-sm text-slate-700">
-                  This written laboratory result interpretation was prepared asynchronously by a PRC-licensed physician (no face-to-face visit or video consultation conducted) based on the submitted results and clinical history of{' '}
+                  This typewritten laboratory result interpretation was prepared asynchronously by a PRC-licensed physician (no face-to-face visit or video consultation conducted) based on the submitted results and clinical history of{' '}
                   <span className="font-semibold text-[#181d25]">{request.fullName}</span>.
                 </p>
 
@@ -203,7 +204,7 @@ export function DocumentSheet({
                     </h3>
                     <p className="text-xs sm:text-sm text-[#181d25] whitespace-pre-line rounded-xl border border-slate-200 bg-white p-3.5">
                       {doctorData?.findingsOrAssessment?.trim() ||
-                        'Pending physician written interpretation.'}
+                        'Pending physician typewritten interpretation.'}
                     </p>
                   </div>
 
@@ -229,10 +230,6 @@ export function DocumentSheet({
                     </div>
                   )}
                 </div>
-
-                <p className="text-[11px] leading-relaxed text-slate-500 border-t border-slate-100 pt-3">
-                  Note: Written interpretation is based solely on the laboratory results and history provided. Correlate clinically with physical examination if new or worsening symptoms develop.
-                </p>
               </>
             ) : (
               <>
@@ -353,8 +350,18 @@ export function DocumentSheet({
           </section>
         )}
 
+        {/* Official Service Disclaimer (printed on all issued documents) */}
+        {isOfficial && (
+          <div className="mt-6 rounded-xl border border-slate-200 bg-[#fbfbfc] px-3.5 py-2.5 text-[10px] leading-relaxed text-slate-600">
+            <span className="font-bold uppercase tracking-wider text-slate-700">
+              Disclaimer:{' '}
+            </span>
+            {OFFICIAL_SERVICE_DISCLAIMERS[request.serviceId]}
+          </div>
+        )}
+
         {/* Signature Footer */}
-        <footer className="mt-8 border-t border-slate-200 pt-5">
+        <footer className="mt-6 border-t border-slate-200 pt-5">
           {isOfficial ? (
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div className="max-w-xs text-[10px] leading-relaxed text-slate-500">

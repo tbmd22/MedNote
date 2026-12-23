@@ -542,21 +542,23 @@ export async function createDoctorRecordsBatch(records: MedNoteRequest[]): Promi
   try {
     const batch = writeBatch(db);
     for (const record of records) {
-      const reqRef = doc(db, REQUESTS_COLLECTION, record.id);
-      const relRef = doc(db, RELEASES_COLLECTION, record.id);
+      const cleanId = clampString(record.id, 32);
+      const safeRecord: MedNoteRequest = { ...record, id: cleanId };
+      const reqRef = doc(db, REQUESTS_COLLECTION, cleanId);
+      const relRef = doc(db, RELEASES_COLLECTION, cleanId);
 
-      batch.set(reqRef, buildRequestDocPayload(record, true));
-      batch.set(relRef, buildReleaseDocPayload(record, true));
+      batch.set(reqRef, buildRequestDocPayload(safeRecord, true));
+      batch.set(relRef, buildReleaseDocPayload(safeRecord, true));
 
-      if (record.uploadedSignedDocument) {
-        const meta = extractUploadedFileMeta(record.uploadedSignedDocument);
+      if (safeRecord.uploadedSignedDocument) {
+        const meta = extractUploadedFileMeta(safeRecord.uploadedSignedDocument);
         if (meta) {
           stageBinaryFileWrite(
             batch,
             FILES_COLLECTION,
-            record.id,
+            cleanId,
             meta,
-            record.uploadedSignedDocument.dataUrl
+            safeRecord.uploadedSignedDocument.dataUrl
           );
         }
       }

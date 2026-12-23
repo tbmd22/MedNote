@@ -61,14 +61,14 @@ export function LabInterpretationSection({
       {/* Header & No-Face-to-Face / No-Camera Assurance */}
       <div className="space-y-2">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-[#d92140]">
-          Written Lab Result Interpretation
+          Typewritten Lab Result Interpretation
         </div>
         <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[#181d25]">
-          Upload your lab results for written doctor review
+          Upload your lab results for typewritten doctor review
         </h3>
         <p className="rounded-2xl border border-[#fecdd6] bg-[#fff5f7] px-4 py-3 text-xs leading-relaxed text-[#9f1239]">
-          <strong className="font-semibold">100% Written · No Face-to-Face · No Camera Needed:</strong>{' '}
-          A PRC-licensed physician will review your uploaded or typed laboratory results and send back a clear, written interpretation report via email and your MedNote download link.
+          <strong className="font-semibold">100% Typewritten · No Face-to-Face · No Camera Needed:</strong>{' '}
+          A PRC-licensed physician will review your uploaded or typed laboratory results and send back a clear, typewritten interpretation report via email and your MedNote download link.
         </p>
       </div>
 

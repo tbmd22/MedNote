@@ -12,18 +12,18 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     questionEn: 'Who is each document for? (Medical Certificate, Fit-to-Work, Lab Request, Lab Result Interpretation)',
     answerEn:
-      '• Medical Certificate (₱350): For employees or students needing written documentation for a recent illness (such as fever, flu, cough, headache, or stomach upset) or advised rest days to submit to HR or school.\n• Fit-to-Work Certificate (₱350): For employees returning to work after an illness or absence, or those needing written medical clearance confirming they are ready to resume duties.\n• Lab Request (₱300): For patients needing a General Medicine laboratory or diagnostic test request (such as CBC, Urinalysis, Fecalysis, FBS, HbA1c, Lipid Profile, Creatinine, SGPT/SGOT, Uric Acid, Thyroid Panel, Electrolytes, Chest X-Ray, ECG, or Ultrasound) to bring to a clinic or hospital.\n• Lab Result Interpretation (₱350): For patients who already have laboratory or diagnostic results and want a PRC-licensed physician to review and explain them in writing — no face-to-face visit and no video call needed.',
+      '• Medical Certificate (₱350): For employees or students needing written documentation for a recent illness (such as fever, flu, cough, headache, or stomach upset) or advised rest days to submit to HR or school.\n• Fit-to-Work Certificate (₱350): For employees returning to work after an illness or absence, or those needing written medical clearance confirming they are ready to resume duties.\n• Lab Request (₱300): For patients needing a General Medicine laboratory or diagnostic test request (such as CBC, Urinalysis, Fecalysis, FBS, HbA1c, Lipid Profile, Creatinine, SGPT/SGOT, Uric Acid, Thyroid Panel, Electrolytes, Chest X-Ray, ECG, or Ultrasound) to bring to a clinic or hospital.\n• Lab Result Interpretation (₱350): For patients who already have laboratory or diagnostic results and want a PRC-licensed physician to review and explain them in a typewritten report — no face-to-face visit and no video call needed.',
     questionTl: 'Para kanino ang bawat dokumento? (Medical Certificate, Fit-to-Work, Lab Request, Lab Result Interpretation)',
     answerTl:
-      '• Medical Certificate (₱350): Para sa mga empleyado o estudyante na nangangailangan ng opisyal na patunay dahil sa pagkakasakit (tulad ng lagnat, trangkaso, ubo, sakit ng ulo, o pagsakit ng tiyan) o kailangan ng rest days para sa HR o paaralan.\n• Fit-to-Work Certificate (₱350): Para sa mga manggagawa o empleyado na babalik na sa trabaho matapos gumaling sa sakit, o kailangan ng clearance na ligtas na silang bumalik sa kanilang tungkulin.\n• Lab Request (₱300): Para sa mga pasyenteng kailangan ng General Medicine laboratory o diagnostic request (tulad ng CBC, Urinalysis, Fecalysis, FBS, HbA1c, Lipid Profile, Creatinine, SGPT/SGOT, Uric Acid, Thyroid Panel, Electrolytes, Chest X-Ray, ECG, o Ultrasound) na dadalhin sa laboratoryo o ospital.\n• Lab Result Interpretation (₱350): Para sa mga pasyenteng may resulta na ng lab test at gustong mabasa at maipaliwanag ito nang nakasulat ng lisensyadong doktor — walang face-to-face at walang video call o camera na kailangan.',
+      '• Medical Certificate (₱350): Para sa mga empleyado o estudyante na nangangailangan ng opisyal na patunay dahil sa pagkakasakit (tulad ng lagnat, trangkaso, ubo, sakit ng ulo, o pagsakit ng tiyan) o kailangan ng rest days para sa HR o paaralan.\n• Fit-to-Work Certificate (₱350): Para sa mga manggagawa o empleyado na babalik na sa trabaho matapos gumaling sa sakit, o kailangan ng clearance na ligtas na silang bumalik sa kanilang tungkulin.\n• Lab Request (₱300): Para sa mga pasyenteng kailangan ng General Medicine laboratory o diagnostic request (tulad ng CBC, Urinalysis, Fecalysis, FBS, HbA1c, Lipid Profile, Creatinine, SGPT/SGOT, Uric Acid, Thyroid Panel, Electrolytes, Chest X-Ray, ECG, o Ultrasound) na dadalhin sa laboratoryo o ospital.\n• Lab Result Interpretation (₱350): Para sa mga pasyenteng may resulta na ng lab test at gustong mabasa at maipaliwanag ito sa isang typewritten report ng lisensyadong doktor — walang face-to-face at walang video call o camera na kailangan.',
   },
   {
     questionEn: 'How does Online Lab Result Interpretation work? Is there a video call?',
     answerEn:
-      'No video call, no camera, and no face-to-face appointment is required. Simply select "Lab Result Interpretation", upload a clear PDF or photo of your lab results (or type the values in the notes box), add any symptoms or questions, and pay via QR Ph / GCash / Maya. A PRC-licensed physician will review everything and send back a written interpretation report via email and your Download Certificate / Request tab.',
+      'No video call, no camera, and no face-to-face appointment is required. Simply select "Lab Result Interpretation", upload a clear PDF or photo of your lab results (or type the values in the notes box), add any symptoms or questions, and pay via QR Ph / GCash / Maya. A PRC-licensed physician will review everything and send back a typewritten interpretation report via email and your Download Certificate / Request tab.',
     questionTl: 'Paano gumagana ang Online Lab Result Interpretation? May video call ba?',
     answerTl:
-      'Walang video call, walang camera, at walang face-to-face na appointment na kailangan. Piliin lamang ang "Lab Result Interpretation", mag-upload ng malinaw na PDF o litrato ng iyong lab result (o i-type ang mga numero sa notes box), isulat ang iyong sintomas o tanong, at magbayad gamit ang QR Ph / GCash / Maya. Susuriin ito ng lisensyadong doktor at ibabalik sa iyo ang nakasulat na interpretation report sa email at sa tab na Download Certificate / Request.',
+      'Walang video call, walang camera, at walang face-to-face na appointment na kailangan. Piliin lamang ang "Lab Result Interpretation", mag-upload ng malinaw na PDF o litrato ng iyong lab result (o i-type ang mga numero sa notes box), isulat ang iyong sintomas o tanong, at magbayad gamit ang QR Ph / GCash / Maya. Susuriin ito ng lisensyadong doktor at ibabalik sa iyo ang typewritten interpretation report sa email at sa tab na Download Certificate / Request.',
   },
   {
     questionEn: 'Do I need a video call or clinic visit to get any certificate or lab request?',
@@ -36,10 +36,10 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     questionEn: 'How much are the fees for each service?',
     answerEn:
-      'Medical Certificate is ₱350, Fit-to-Work Certificate is ₱350, Lab Request (General Medicine) is ₱300, and Lab Result Interpretation (written doctor review) is ₱350. The exact fee updates automatically inside the payment box when you select a service.',
+      'Medical Certificate is ₱350, Fit-to-Work Certificate is ₱350, Lab Request (General Medicine) is ₱300, and Lab Result Interpretation (typewritten doctor review) is ₱350. The exact fee updates automatically inside the payment box when you select a service.',
     questionTl: 'Magkano ang bayad sa bawat serbisyo?',
     answerTl:
-      'Ang Medical Certificate ay ₱350, ang Fit-to-Work Certificate ay ₱350, ang Lab Request (General Medicine) ay ₱300, at ang Lab Result Interpretation (nakasulat na review ng doktor) ay ₱350. Awtomatikong nag-a-update ang halaga sa payment box kapag pumili ka ng serbisyo.',
+      'Ang Medical Certificate ay ₱350, ang Fit-to-Work Certificate ay ₱350, ang Lab Request (General Medicine) ay ₱300, at ang Lab Result Interpretation (typewritten review ng doktor) ay ₱350. Awtomatikong nag-a-update ang halaga sa payment box kapag pumili ka ng serbisyo.',
   },
   {
     questionEn: 'How do I receive and download my official signed document or interpretation?',
@@ -76,10 +76,10 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     questionEn: 'What if I am experiencing severe or emergency symptoms?',
     answerEn:
-      'MedNote is intended strictly for non-emergency written medical certificates, fit-to-work clearances, General Medicine lab requests, and routine written lab result interpretations. If you have chest pain, difficulty breathing, severe abdominal pain, high persistent fever, or sudden weakness, please proceed immediately to the nearest emergency room.',
+      'MedNote is intended strictly for non-emergency written medical certificates, fit-to-work clearances, General Medicine lab requests, and routine typewritten lab result interpretations. If you have chest pain, difficulty breathing, severe abdominal pain, high persistent fever, or sudden weakness, please proceed immediately to the nearest emergency room.',
     questionTl: 'Paano kung mayroon akong malala o emergency na sintomas?',
     answerTl:
-      'Ang MedNote ay para lamang sa mga non-emergency na medical certificate, fit-to-work clearance, General Medicine lab request, at nakasulat na lab result interpretation. Kung ikaw ay may pananakit ng dibdib, hirap sa paghinga, matinding sakit ng tiyan, mataas na tuloy-tuloy na lagnat, o biglaang panghihina, pumunta agad sa pinakamalapit na emergency room.',
+      'Ang MedNote ay para lamang sa mga non-emergency na medical certificate, fit-to-work clearance, General Medicine lab request, at typewritten lab result interpretation. Kung ikaw ay may pananakit ng dibdib, hirap sa paghinga, matinding sakit ng tiyan, mataas na tuloy-tuloy na lagnat, o biglaang panghihina, pumunta agad sa pinakamalapit na emergency room.',
   },
 ];
 

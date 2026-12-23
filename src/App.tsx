@@ -30,6 +30,7 @@ import { LabInterpretationSection } from './components/LabInterpretationSection'
 import { PatientConfirmation } from './components/PatientConfirmation';
 import { PatientLookup } from './components/PatientLookup';
 import { QrPaymentBox } from './components/QrPaymentBox';
+import { SampleDocumentsSection } from './components/SampleDocumentsSection';
 import {
   ADMIN_EMAIL,
   auth,
@@ -343,7 +344,7 @@ export default function App() {
         (selectedServiceId === 'lab_request'
           ? 'General Medicine laboratory panel requested.'
           : selectedServiceId === 'lab_interpretation'
-            ? 'Uploaded laboratory result for written physician interpretation.'
+            ? 'Uploaded laboratory result for typewritten physician interpretation.'
             : ''),
       labRequest:
         selectedServiceId === 'lab_request'
@@ -984,6 +985,20 @@ export default function App() {
                   </div>
                 </>
               )}
+
+              {/* Redacted Sample Examples of All 4 Documents */}
+              <SampleDocumentsSection
+                onSelectService={(serviceId) => {
+                  setPatientTab('request');
+                  handleSelectService(serviceId);
+                  setTimeout(() => {
+                    const el = document.getElementById('service-selector');
+                    if (el) {
+                      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                  }, 30);
+                }}
+              />
 
               {/* Frequently Asked Questions */}
               <FaqSection />
