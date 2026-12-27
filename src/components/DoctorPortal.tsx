@@ -37,7 +37,10 @@ import {
   type ClinicalTemplate,
   type SavedDoctorProfile,
 } from '../config/doctorTemplates';
-import { formatFirebaseQuotaOrPermissionMessage } from '../firebase';
+import {
+  formatFirebaseQuotaOrPermissionMessage,
+  isInAppBrowser,
+} from '../firebase';
 import {
   fetchPatientLabResultFile,
   fetchRequestSignedFile,
@@ -839,6 +842,12 @@ export function DoctorPortal({
                 : 'Access verified. Sign in with your authorized clinic Google account to sync patient submissions and upload signed certificates across devices.'}
             </p>
           </div>
+
+          {isInAppBrowser() && !authError && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+              Facebook / Messenger&apos;s built-in browser blocks Google Sign-In. Tap the <strong>⋯</strong> menu and choose <strong>Open in browser</strong> (Chrome or Safari), then sign in there.
+            </div>
+          )}
 
           {authError && (
             <div

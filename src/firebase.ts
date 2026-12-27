@@ -89,6 +89,18 @@ export async function signOutDoctor() {
   return signOut(auth);
 }
 
+/**
+ * Detects embedded WebView browsers (Facebook, Messenger, Instagram, etc.)
+ * where Google blocks OAuth sign-in popups.
+ */
+export function isInAppBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|Twitter|LinkedInApp|Snapchat|musical_ly|BytedanceWebview/i.test(
+    ua
+  );
+}
+
 export function formatFirebaseQuotaOrPermissionMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   if (raw.includes('Quota exceeded')) {

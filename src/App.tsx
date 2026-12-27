@@ -35,6 +35,7 @@ import {
   ADMIN_EMAIL,
   auth,
   formatFirebaseQuotaOrPermissionMessage,
+  isInAppBrowser,
   signInDoctorWithGoogle,
   signOutDoctor,
 } from './firebase';
@@ -417,14 +418,48 @@ export default function App() {
 
   const handleDoctorSignIn = async () => {
     setAuthError('');
+    if (isInAppBrowser()) {
+      setAuthError(
+        'Facebook / Messenger\'s built-in browser blocks Google Sign-In. Tap the ⋯ menu in the corner and choose "Open in external browser" (Chrome or Safari), then sign in there.'
+      );
+      return;
+    }
     try {
       await signInDoctorWithGoogle();
     } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code ?? '')
+          : '';
       const msg = error instanceof Error ? error.message : String(error);
-      if (msg.includes('popup-closed-by-user')) {
+
+      if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
         setAuthError('Sign-in popup closed. Please try again.');
+      } else if (
+        code === 'auth/unauthorized-domain' ||
+        msg.includes('unauthorized-domain')
+      ) {
+        setAuthError(
+          `This domain (${window.location.hostname}) is not authorized in Firebase Authentication. Add it under Authentication → Settings → Authorized domains.`
+        );
+      } else if (
+        code === 'auth/popup-blocked' ||
+        msg.includes('popup-blocked')
+      ) {
+        setAuthError(
+          'Your browser blocked the sign-in popup. Please allow popups for this site or open it in Chrome / Safari.'
+        );
+      } else if (
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        msg.includes('disallowed_useragent')
+      ) {
+        setAuthError(
+          'This built-in browser blocks Google Sign-In. Please open this page in Chrome or Safari and try again.'
+        );
       } else {
-        setAuthError('Google sign-in failed. Please allow popups and try again.');
+        setAuthError(
+          `Google sign-in failed (${code || 'unknown error'}). Try opening this page in Chrome or Safari and signing in again.`
+        );
       }
     }
   };
