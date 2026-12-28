@@ -491,10 +491,6 @@ export default function App() {
     }
   };
 
-  const handleAddSampleRequests = async (samples: MedNoteRequest[]) => {
-    await createDoctorRecordsBatch(samples);
-  };
-
   const handleCreateManualRecord = async (record: MedNoteRequest) => {
     await createDoctorRecordsBatch([record]);
   };
@@ -524,7 +520,6 @@ export default function App() {
             onSignOutGoogle={handleDoctorSignOut}
             onUpdateRequest={handleUpdateRequest}
             onDeleteRequest={handleDeleteRequest}
-            onAddSampleRequests={handleAddSampleRequests}
             onCreateManualRecord={handleCreateManualRecord}
           />
         </main>

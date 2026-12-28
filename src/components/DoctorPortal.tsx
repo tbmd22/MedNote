@@ -4,7 +4,6 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
-  DatabaseZap,
   FileCheck,
   FileText,
   FileUp,
@@ -54,7 +53,6 @@ import type {
 } from '../types/mednote';
 import {
   buildReleaseEmail,
-  createSampleRequests,
   formatPhp,
   formatShortDateTime,
   generateReferenceId,
@@ -79,7 +77,6 @@ interface DoctorPortalProps {
     fileChange?: 'keep' | 'upsert' | 'remove'
   ) => Promise<void>;
   onDeleteRequest: (id: string) => Promise<void>;
-  onAddSampleRequests: (samples: MedNoteRequest[]) => Promise<void>;
   onCreateManualRecord: (record: MedNoteRequest) => Promise<void>;
 }
 
@@ -137,7 +134,6 @@ export function DoctorPortal({
   onSignOutGoogle,
   onUpdateRequest,
   onDeleteRequest,
-  onAddSampleRequests,
   onCreateManualRecord,
 }: DoctorPortalProps) {
   const [filterStatus, setFilterStatus] = useState<'All' | RequestStatus>('All');
@@ -150,6 +146,7 @@ export function DoctorPortal({
   const [isSaving, setIsSaving] = useState(false);
   const [actionError, setActionError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [isPurgingSamples, setIsPurgingSamples] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [loadingFileId, setLoadingFileId] = useState<string | null>(null);
   const [patientLabFile, setPatientLabFile] = useState<UploadedSignedDocument | null>(null);
@@ -554,17 +551,26 @@ export function DoctorPortal({
     }
   };
 
-  const handleLoadSamples = async () => {
+  const legacySampleRequests = useMemo(
+    () =>
+      requests.filter((r) =>
+        r.email.trim().toLowerCase().endsWith('@example.ph')
+      ),
+    [requests]
+  );
+
+  const handlePurgeLegacySamples = async () => {
+    if (legacySampleRequests.length === 0 || isPurgingSamples) return;
     setActionError('');
-    const existingIds = new Set(requests.map((r) => r.id));
-    const samples = createSampleRequests(existingIds);
+    setIsPurgingSamples(true);
     try {
-      await onAddSampleRequests(samples);
-      if (samples[0]) {
-        setSelectedId(samples[0].id);
+      for (const sample of legacySampleRequests) {
+        await onDeleteRequest(sample.id);
       }
     } catch (error) {
       setActionError(formatFirebaseQuotaOrPermissionMessage(error));
+    } finally {
+      setIsPurgingSamples(false);
     }
   };
 
@@ -943,14 +949,26 @@ export function DoctorPortal({
             <span>Upload Signed Cert</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleLoadSamples}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d92140]"
-          >
-            <DatabaseZap className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Samples</span>
-          </button>
+          {legacySampleRequests.length > 0 && (
+            <button
+              type="button"
+              disabled={isPurgingSamples}
+              onClick={handlePurgeLegacySamples}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d92140]"
+            >
+              {isPurgingSamples ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>Removing Samples...</span>
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Clear Sample Patients ({legacySampleRequests.length})</span>
+                </>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -1052,7 +1070,7 @@ export function DoctorPortal({
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
                   {requests.length === 0
-                    ? 'Click "Upload Signed Cert" or "Load Sample Requests" above to get started.'
+                    ? 'New patient submissions appear here automatically, or click "New From Template" / "Upload Signed Cert" above.'
                     : 'Try clearing your search or status filter.'}
                 </p>
               </div>
@@ -1736,7 +1754,7 @@ export function DoctorPortal({
                 Select a request from the queue to review and issue
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Or click &ldquo;Upload Signed Cert&rdquo; / &ldquo;Load Sample Requests&rdquo; above.
+                Or click &ldquo;New From Template&rdquo; / &ldquo;Upload Signed Cert&rdquo; above to create one directly.
               </p>
             </div>
           )}
